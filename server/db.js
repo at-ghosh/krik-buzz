@@ -1,0 +1,16 @@
+import pg from 'pg';
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+export const q = async (sql, params) => (await pool.query(sql, params)).rows;
+
+export const init = () => q(`
+  CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+    password TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'fan');
+  CREATE TABLE IF NOT EXISTS balls (
+    match_id TEXT, seq INT, game INT NOT NULL, data JSONB NOT NULL,
+    PRIMARY KEY (match_id, seq));
+  CREATE TABLE IF NOT EXISTS predictions (
+    user_id INT REFERENCES users, match_id TEXT, game INT, innings INT,
+    over_no INT, bucket TEXT, points INT NOT NULL DEFAULT 0,
+    UNIQUE (user_id, match_id, game, innings, over_no));
+`);

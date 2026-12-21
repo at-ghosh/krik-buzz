@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const INITIAL_HISTORY_COUNT = 30;
+const MAX_BALLS = 200;
+const BACKOFF_STEPS_MS = [500, 1000, 2000, 4000, 8000, 10000];
+
+export function useMatchFeed(matchId = 'demo') {
+  const [match, setMatch] = useState(null);
+  const [score, setScore] = useState(null);
+  const [balls, setBalls] = useState([]);
+  const [status, setStatus] = useState('loading'); // loading | live | reconnecting | error
+  const [error, setError] = useState('');
+  const [lastSeq, setLastSeq] = useState(0);
+
+  const seenSeqRef = useRef(new Set());
+  const lastSeqRef = useRef(0);
+  const scoreSeqRef = useRef(0);
+  const hasLoadedRef = useRef(false);
+  const wsRef = useRef(null);
+  const retryTimerRef = useRef(null);
+  const stableTimerRef = useRef(null);
+  const attemptRef = useRef(0);
+  const disposedRef = useRef(false);
+
+  const clearTimers = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    if (stableTimerRef.current !== null) {
+      clearTimeout(stableTimerRef.current);
+      stableTimerRef.current = null;
+    }
+  }, []);
+
+  const closeSocket = useCallback(() => {
+    const ws = wsRef.current;
+    wsRef.current = null;
+    if (ws) {
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      ws.close();
+    }
+  }, []);
+
+  const applyBalls = useCallback((incoming) => {
+    const fresh = [];
+    let latestScoreBall = null;
+
+    for (const msg of incoming) {
+      if (!msg || msg.type !== 'ball' || !Number.isInteger(msg.seq)) continue;
+      if (seenSeqRef.current.has(msg.seq)) continue;
+
+      seenSeqRef.current.add(msg.seq);
+      if (msg.seq > lastSeqRef.current) lastSeqRef.current = msg.seq;
+      if (msg.score && msg.seq >= scoreSeqRef.current) {
+        scoreSeqRef.current = msg.seq;
+        latestScoreBall = msg;
+      }
+      fresh.push(msg);
+    }
+
+    if (fresh.length === 0) return;
+
+    setLastSeq(lastSeqRef.current);
+    if (latestScoreBall) setScore(latestScoreBall.score);
+    setBalls((prev) => {
+      const merged = [...prev, ...fresh];
+      merged.sort((a, b) => b.seq - a.seq);
+      return merged.slice(0, MAX_BALLS);
+    });
+  }, []);
+
+  const connectWs = useCallback(() => {
+    if (disposedRef.current) return;
+    clearTimers();
+    closeSocket();
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const since = lastSeqRef.current;
+    const url = `${proto}//${window.location.host}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}`;
+    const ws = new WebSocket(url);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      if (disposedRef.current || wsRef.current !== ws) return;
+      setStatus('live');
+      setError('');
+      // Reset backoff only after the socket stays healthy briefly.
+      stableTimerRef.current = setTimeout(() => {
+        attemptRef.current = 0;
+      }, 2000);
+    };
+
+    ws.onmessage = (event) => {
+      if (disposedRef.current || wsRef.current !== ws) return;
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg?.type === 'ball') applyBalls([msg]);
+      } catch {
+        // Ignore malformed messages without breaking the live stream.
+      }
+    };
+
+    ws.onerror = () => {
+      // onclose runs immediately after and schedules the reconnect.
+    };
+
+    ws.onclose = () => {
+      if (disposedRef.current || wsRef.current !== ws) return;
+      wsRef.current = null;
+      if (stableTimerRef.current !== null) {
+        clearTimeout(stableTimerRef.current);
+        stableTimerRef.current = null;
+      }
+      setStatus('reconnecting');
+      const delay = BACKOFF_STEPS_MS[Math.min(attemptRef.current, BACKOFF_STEPS_MS.length - 1)];
+      attemptRef.current += 1;
+      retryTimerRef.current = setTimeout(() => {
+        connectWs();
+      }, delay);
+    };
+  }, [applyBalls, clearTimers, closeSocket, matchId]);
+
+  const loadAndConnect = useCallback(async () => {
+    if (disposedRef.current) return;
+    clearTimers();
+    closeSocket();
+    setStatus('loading');
+    setError('');
+
+    try {
+      const matchRes = await fetch('/api/matches');
+      if (!matchRes.ok) {
+        throw new Error(`Could not load matches (HTTP ${matchRes.status}).`);
+      }
+      const matchData = await matchRes.json();
+      const target = matchData.matches?.find((m) => m.id === matchId);
+      if (!target) {
+        throw new Error(`Match "${matchId}" was not found.`);
+      }
+
+      if (disposedRef.current) return;
+
+      setMatch(target);
+
+      const currentSeq = Number.isInteger(target.lastSeq) ? target.lastSeq : 0;
+      const initialSince = Math.max(0, currentSeq - INITIAL_HISTORY_COUNT);
+
+      const ballsRes = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${initialSince}`);
+      if (!ballsRes.ok) {
+        throw new Error(`Could not load recent balls (HTTP ${ballsRes.status}).`);
+      }
+      const ballsData = await ballsRes.json();
+      const initialBalls = Array.isArray(ballsData.balls) ? ballsData.balls : [];
+
+      if (disposedRef.current) return;
+
+      if (initialBalls.length > 0) {
+        applyBalls(initialBalls);
+      } else {
+        setScore(target.score);
+        if (currentSeq > lastSeqRef.current) {
+          lastSeqRef.current = currentSeq;
+          setLastSeq(currentSeq);
+        }
+      }
+
+      hasLoadedRef.current = true;
+      attemptRef.current = 0;
+      connectWs();
+    } catch (err) {
+      if (disposedRef.current) return;
+      setStatus('error');
+      setError(err instanceof Error ? err.message : 'Unable to reach the Krikbuzz server.');
+    }
+  }, [applyBalls, clearTimers, closeSocket, connectWs, matchId]);
+
+  const reconnect = useCallback(() => {
+    attemptRef.current = 0;
+    if (!hasLoadedRef.current) {
+      loadAndConnect();
+    } else {
+      setStatus('reconnecting');
+      connectWs();
+    }
+  }, [connectWs, loadAndConnect]);
+
+  useEffect(() => {
+    disposedRef.current = false;
+    loadAndConnect();
+
+    const handleOnline = () => {
+      if (disposedRef.current) return;
+      if (!hasLoadedRef.current) {
+        loadAndConnect();
+      } else if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        attemptRef.current = 0;
+        connectWs();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      disposedRef.current = true;
+      window.removeEventListener('online', handleOnline);
+      clearTimers();
+      closeSocket();
+    };
+  }, [clearTimers, closeSocket, connectWs, loadAndConnect]);
+
+  return { match, score, balls, status, error, lastSeq, reconnect };
+}

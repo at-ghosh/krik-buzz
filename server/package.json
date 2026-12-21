@@ -1,0 +1,13 @@
+{
+  "name": "krikbuzz-server",
+  "type": "module",
+  "scripts": { "start": "node --env-file=.env server.js" },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.0",
+    "ws": "^8.18.0"
+  }
+}

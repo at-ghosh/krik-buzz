@@ -1,0 +1,90 @@
+# =========================
+# Secrets & Environment
+# =========================
+.env
+.env.*
+.envrc
+!.env.example
+!.env.template
+*.local
+
+# Private keys, certificates & credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+id_rsa*
+id_ed25519*
+*.secret
+credentials.json
+*service-account*.json
+secrets/
+.npmrc
+
+# =========================
+# Dependencies & Caches
+# =========================
+node_modules/
+.pnp
+.pnp.js
+.npm/
+.cache/
+.vite/
+
+# =========================
+# Build & Test Outputs
+# =========================
+dist/
+dist-ssr/
+build/
+coverage/
+*.tsbuildinfo
+
+# =========================
+# Database Dumps & Backups
+# =========================
+*.dump
+*.sql.gz
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+dump.rdb
+backups/
+
+# =========================
+# Logs & Runtime Files
+# =========================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pid
+*.seed
+*.pid.lock
+
+# =========================
+# Temp / Editor / OS Files
+# =========================
+tmp/
+temp/
+*.tmp
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# =========================
+# Local Planning Notes
+# =========================
+plan.md
