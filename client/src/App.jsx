@@ -1,13 +1,39 @@
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMatchFeed } from './hooks/useMatchFeed.js';
+import { useAuth } from './hooks/useAuth.js';
+import { apiFetch } from './lib/api.js';
 import Scoreboard from './components/Scoreboard.jsx';
 import BallFeed from './components/BallFeed.jsx';
+import AuthModal from './components/AuthModal.jsx';
+import PredictionPanel from './components/PredictionPanel.jsx';
+import Leaderboard from './components/Leaderboard.jsx';
 import { getBallAnnouncement } from './lib/ballFormat.js';
 
+function isOverOrInningsEnd(ball) {
+  if (!ball?.score) return false;
+  if (ball.extra === null && ball.score.overs?.endsWith('.0')) return true;
+  if (ball.score.wickets === 10) return true;
+  if (ball.score.target !== null && ball.score.runs >= ball.score.target) return true;
+  return false;
+}
+
 export default function App() {
-  const { match, score, balls, status, error, lastSeq, reconnect } = useMatchFeed('demo');
+  const { match, score, balls, status, error, lastSeq, reconnect, refreshMatch, setNextOver } =
+    useMatchFeed('demo');
+  const { token, user, login, signup, logout } = useAuth();
+
+  const [authModal, setAuthModal] = useState({ open: false, mode: 'login' });
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [lbLoading, setLbLoading] = useState(true);
+  const [lbError, setLbError] = useState('');
+  const [simBusy, setSimBusy] = useState(false);
+  const [adminNotice, setAdminNotice] = useState('');
+
+  const handledBallSeqRef = useRef(0);
+  const lbDelayTimerRef = useRef(null);
 
   const latestBall = balls[0] || null;
+  const nextOver = match?.nextOver || null;
 
   const thisOverBalls = useMemo(() => {
     if (!latestBall) return [];
@@ -23,6 +49,94 @@ export default function App() {
 
   const announcement = useMemo(() => getBallAnnouncement(latestBall), [latestBall]);
 
+  const fetchLeaderboard = useCallback(async () => {
+    setLbLoading(true);
+    try {
+      const { ok, data } = await apiFetch('/api/matches/demo/leaderboard');
+      if (!ok || !Array.isArray(data?.leaderboard)) {
+        setLbError(data?.error || 'Could not load leaderboard.');
+        return;
+      }
+      setLeaderboard(data.leaderboard);
+      setLbError('');
+    } catch {
+      setLbError('Network error loading leaderboard.');
+    } finally {
+      setLbLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLeaderboard();
+    const timer = setInterval(fetchLeaderboard, 10000);
+    return () => {
+      clearInterval(timer);
+      if (lbDelayTimerRef.current !== null) clearTimeout(lbDelayTimerRef.current);
+    };
+  }, [fetchLeaderboard]);
+
+  // Keep nextOver and leaderboard synced as overs start and finish.
+  useEffect(() => {
+    if (!latestBall) return;
+    const isInitialBatch = handledBallSeqRef.current === 0;
+    const isNewBall = latestBall.seq > handledBallSeqRef.current;
+    if (isNewBall) handledBallSeqRef.current = latestBall.seq;
+
+    const startedOpenOver =
+      nextOver &&
+      latestBall.game === nextOver.game &&
+      latestBall.innings === nextOver.innings &&
+      latestBall.over === nextOver.over;
+    const endedOver = isNewBall && isOverOrInningsEnd(latestBall);
+
+    if (startedOpenOver || (endedOver && !isInitialBatch)) {
+      refreshMatch();
+    }
+    if (endedOver && !isInitialBatch) {
+      if (lbDelayTimerRef.current !== null) clearTimeout(lbDelayTimerRef.current);
+      // Give the server a moment to finish scoring predictions in Postgres.
+      lbDelayTimerRef.current = setTimeout(() => {
+        fetchLeaderboard();
+      }, 800);
+    }
+  }, [latestBall, nextOver, refreshMatch, fetchLeaderboard]);
+
+  const openAuth = useCallback((mode = 'login') => {
+    setAuthModal({ open: true, mode });
+  }, []);
+
+  const closeAuth = useCallback(() => {
+    setAuthModal((prev) => ({ ...prev, open: false }));
+  }, []);
+
+  const handleAuthExpired = useCallback(() => {
+    logout();
+    setAuthModal({ open: true, mode: 'login' });
+  }, [logout]);
+
+  const handleSimulateBall = async () => {
+    if (!token || user?.role !== 'admin') return;
+    setSimBusy(true);
+    setAdminNotice('');
+    try {
+      const { ok, status: httpStatus, data } = await apiFetch('/api/matches/demo/simulate', {
+        method: 'POST',
+        token,
+      });
+      if (httpStatus === 401) {
+        handleAuthExpired();
+        return;
+      }
+      if (!ok) {
+        setAdminNotice(data?.error || 'Could not simulate ball.');
+      }
+    } catch {
+      setAdminNotice('Network error while simulating ball.');
+    } finally {
+      setSimBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <a
@@ -33,7 +147,7 @@ export default function App() {
       </a>
 
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
             <span
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-sm font-black text-white"
@@ -49,22 +163,87 @@ export default function App() {
             </div>
           </div>
 
-          {(status === 'reconnecting' || status === 'error') && (
-            <button
-              type="button"
-              onClick={reconnect}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
-            >
-              Reconnect
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {(status === 'reconnecting' || status === 'error') && (
+              <button
+                type="button"
+                onClick={reconnect}
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+              >
+                Reconnect
+              </button>
+            )}
+
+            {user ? (
+              <>
+                {user.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={handleSimulateBall}
+                    disabled={simBusy}
+                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                  >
+                    {simBusy ? 'Bowling...' : 'Bowl ball'}
+                  </button>
+                )}
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-800">
+                  <span className="max-w-28 truncate">{user.name}</span>
+                  {user.role === 'admin' && (
+                    <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                      Admin
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuth('login')}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  Log in
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth('signup')}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  Sign up
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6">
+      <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-6">
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
         </div>
+
+        {adminNotice && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-900"
+          >
+            <span>{adminNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAdminNotice('')}
+              className="font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {status === 'reconnecting' && (
           <div
@@ -106,18 +285,54 @@ export default function App() {
             <p className="mt-1 text-xs text-slate-500">Fetching the latest scoreboard and balls.</p>
           </div>
         ) : status === 'error' && !score ? null : (
-          <>
-            <Scoreboard
-              match={match}
-              score={score}
-              status={status}
-              lastSeq={lastSeq}
-              thisOverBalls={thisOverBalls}
-            />
-            <BallFeed balls={balls} status={status} />
-          </>
+          <div className="grid gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:items-start">
+            <div className="lg:col-span-2">
+              <Scoreboard
+                match={match}
+                score={score}
+                status={status}
+                lastSeq={lastSeq}
+                thisOverBalls={thisOverBalls}
+              />
+            </div>
+
+            <aside
+              className="space-y-5 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-6"
+              aria-label="Predictions and leaderboard"
+            >
+              <PredictionPanel
+                nextOver={nextOver}
+                latestBall={latestBall}
+                user={user}
+                token={token}
+                onOpenAuth={openAuth}
+                onAuthExpired={handleAuthExpired}
+                onPredicted={fetchLeaderboard}
+                onSyncNextOver={setNextOver}
+              />
+              <Leaderboard
+                rows={leaderboard}
+                loading={lbLoading}
+                error={lbError}
+                currentUserId={user?.id}
+                onRefresh={fetchLeaderboard}
+              />
+            </aside>
+
+            <div className="lg:col-span-2">
+              <BallFeed balls={balls} status={status} />
+            </div>
+          </div>
         )}
       </main>
+
+      <AuthModal
+        open={authModal.open}
+        initialMode={authModal.mode}
+        onClose={closeAuth}
+        onLogin={login}
+        onSignup={signup}
+      />
     </div>
   );
 }

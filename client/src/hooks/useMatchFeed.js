@@ -178,6 +178,23 @@ export function useMatchFeed(matchId = 'demo') {
     }
   }, [applyBalls, clearTimers, closeSocket, connectWs, matchId]);
 
+  const refreshMatch = useCallback(async () => {
+    try {
+      const res = await fetch('/api/matches');
+      if (!res.ok) return;
+      const data = await res.json();
+      const target = data.matches?.find((m) => m.id === matchId);
+      if (target && !disposedRef.current) setMatch(target);
+    } catch {
+      // Keep the existing match metadata if a background refresh fails.
+    }
+  }, [matchId]);
+
+  const setNextOver = useCallback((open) => {
+    if (!open) return;
+    setMatch((prev) => (prev ? { ...prev, nextOver: open } : prev));
+  }, []);
+
   const reconnect = useCallback(() => {
     attemptRef.current = 0;
     if (!hasLoadedRef.current) {
@@ -212,5 +229,5 @@ export function useMatchFeed(matchId = 'demo') {
     };
   }, [clearTimers, closeSocket, connectWs, loadAndConnect]);
 
-  return { match, score, balls, status, error, lastSeq, reconnect };
+  return { match, score, balls, status, error, lastSeq, reconnect, refreshMatch, setNextOver };
 }
