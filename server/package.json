@@ -1,7 +1,11 @@
 {
   "name": "krikbuzz-server",
   "type": "module",
-  "scripts": { "start": "node --env-file=.env server.js" },
+  "engines": { "node": ">=22.9.0" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test:all": "node --env-file-if-exists=.env test-all.js"
+  },
   "dependencies": {
     "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",

@@ -1,0 +1,11 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:all": "npm --prefix server ci && npm --prefix client ci",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "test:all": "npm --prefix server run test:all"
+  }
+}

@@ -1,4 +1,7 @@
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
@@ -217,6 +220,22 @@ app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => {
   res.json({ lastSeq: lastSeq() });
 });
 
+// Return JSON 404 for unknown /api routes instead of falling through to index.html.
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+// Serve the built React app from the same origin when client/dist exists.
+const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
+if (fs.existsSync(clientDist)) {
+  app.use(express.static(clientDist));
+  // Express 5-safe SPA fallback (avoids app.get('*') PathError in path-to-regexp v8).
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path === '/ws' || req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+}
+
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(err.status || 500).json({ error: err.status ? 'Bad request' : 'Server error' });
@@ -249,3 +268,4 @@ new WebSocketServer({ server, path: '/ws' }).on('connection', async (ws, req) =>
   }
 });
 server.listen(PORT, () => console.log(`Krikbuzz running on http://localhost:${PORT}`));
+process.on('SIGTERM', () => server.close(() => process.exit(0)));
