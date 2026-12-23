@@ -91,8 +91,9 @@ export default function ChatPanel({
 
   return (
     <section
+      id="chat"
       aria-labelledby="chat-heading"
-      className="flex flex-col rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"
+      className="scroll-mt-4 flex flex-col rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -144,7 +145,7 @@ export default function ChatPanel({
                       </span>
                     )}
                   </span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-slate-400">
+                  <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
                     {formatTime(m.createdAt)}
                   </span>
                 </div>
@@ -190,7 +191,7 @@ export default function ChatPanel({
               {sending ? '...' : 'Send'}
             </button>
           </div>
-          <p className="text-right text-[11px] tabular-nums text-slate-400">
+          <p className="text-right text-[11px] tabular-nums text-slate-500">
             {text.length}/{MAX_LEN}
           </p>
         </form>

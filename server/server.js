@@ -6,7 +6,8 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
 import { q, init } from './db.js';
 import { startSim, score, lastSeq, nextOver } from './sim.js';
-import { moderateChat } from './ai.js';
+import { moderateChat, generateCommentary } from './ai.js';
+import { answerMatchQuestion } from './ask.js';
 
 const { DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
 if (!DATABASE_URL) throw new Error('Set DATABASE_URL in .env');
@@ -32,7 +33,33 @@ const parseSince = (value) => {
 const ballsSince = async (since) =>
   (await q(`SELECT data FROM balls WHERE match_id='demo' AND seq > $1 ORDER BY seq`, [since])).map((r) => r.data);
 
-const step = await startSim(publish);
+// Non-blocking: the ball is already published before AI commentary runs.
+async function attachCommentary(ball) {
+  // Skip live AI calls when nobody is watching so the 24/7 loop preserves quota.
+  const { text, source } = await generateCommentary(ball, { useAi: clients.size > 0 });
+  await q(
+    `UPDATE balls
+     SET data = data || jsonb_build_object('commentary', $3::text, 'commentarySource', $4::text)
+     WHERE match_id = $1 AND seq = $2`,
+    [ball.matchId, ball.seq, text, source],
+  );
+  publish({
+    type: 'commentary',
+    ballSeq: ball.seq,
+    matchId: ball.matchId,
+    text,
+    source,
+  });
+}
+
+const publishMatchEvent = (msg) => {
+  publish(msg);
+  if (msg?.type === 'ball') {
+    attachCommentary(msg).catch((err) => console.error('Commentary error:', err));
+  }
+};
+
+const step = await startSim(publishMatchEvent);
 const app = express();
 app.use(cors(), express.json({ limit: '10kb' }));
 
@@ -174,6 +201,15 @@ app.post('/api/matches/:id/chat', auth(), async (req, res) => {
   const msg = { type: 'chat', ...row };
   publish(msg);
   res.status(201).json(msg);
+});
+
+app.post('/api/matches/:id/ask', async (req, res) => {
+  const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+  if (!question || question.length > 300) {
+    return res.status(400).json({ error: 'Question must be 1 to 300 characters' });
+  }
+  const result = await answerMatchQuestion(req.params.id, question);
+  res.json(result);
 });
 
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => {

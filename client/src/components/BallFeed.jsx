@@ -2,7 +2,12 @@ import { describeBall, formatOverBall, getBallBadge } from '../lib/ballFormat.js
 
 export default function BallFeed({ balls, status }) {
   return (
-    <section id="ball-feed" aria-labelledby="ball-feed-heading" className="mt-6">
+    <section
+      id="ball-feed"
+      tabIndex={-1}
+      aria-labelledby="ball-feed-heading"
+      className="scroll-mt-4 focus:outline-none"
+    >
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <h2 id="ball-feed-heading" className="text-lg font-semibold text-slate-900">
           Ball-by-ball feed
@@ -59,9 +64,27 @@ export default function BallFeed({ balls, status }) {
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-slate-900 sm:text-base">
+                    <p className="break-words text-sm font-medium text-slate-900 sm:text-base">
                       {describeBall(ball)}
                     </p>
+                    {ball.commentary ? (
+                      <p className="mt-1.5 flex items-start gap-2 rounded-lg border-l-2 border-emerald-500 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 sm:text-sm">
+                        <span
+                          className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                            ball.commentarySource === 'groq'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {ball.commentarySource === 'groq' ? 'AI' : 'Auto'}
+                        </span>
+                        <span className="min-w-0 break-words">{ball.commentary}</span>
+                      </p>
+                    ) : index === 0 ? (
+                      <p className="mt-1.5 text-xs italic text-slate-500">
+                        Generating commentary...
+                      </p>
+                    ) : null}
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <span className="tabular-nums font-medium text-slate-600">
                         {ball.score.runs}/{ball.score.wickets} ({ball.score.overs})

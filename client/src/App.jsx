@@ -8,6 +8,7 @@ import AuthModal from './components/AuthModal.jsx';
 import PredictionPanel from './components/PredictionPanel.jsx';
 import Leaderboard from './components/Leaderboard.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
+import AskPanel from './components/AskPanel.jsx';
 import { getBallAnnouncement } from './lib/ballFormat.js';
 
 function isOverOrInningsEnd(ball) {
@@ -293,58 +294,91 @@ export default function App() {
         )}
 
         {status === 'loading' && !score ? (
-          <div className="rounded-2xl bg-white p-8 text-center shadow-sm ring-1 ring-slate-200">
-            <p className="text-sm font-medium text-slate-700">Loading live match...</p>
-            <p className="mt-1 text-xs text-slate-500">Fetching the latest scoreboard and balls.</p>
+          <div className="grid gap-6 lg:grid-cols-3 lg:items-start" role="status" aria-live="polite">
+            <div className="space-y-4 lg:col-span-2">
+              <div className="h-48 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-200" />
+              <div className="h-24 animate-pulse motion-reduce:animate-none rounded-xl bg-slate-200" />
+              <div className="h-24 animate-pulse motion-reduce:animate-none rounded-xl bg-slate-200" />
+            </div>
+            <div className="space-y-4">
+              <div className="h-44 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-200" />
+              <div className="h-40 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-200" />
+            </div>
+            <span className="sr-only">Loading live match scoreboard and recent balls...</span>
           </div>
         ) : status === 'error' && !score ? null : (
-          <div className="grid gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:items-start">
-            <div className="lg:col-span-2">
-              <Scoreboard
-                match={match}
-                score={score}
-                status={status}
-                lastSeq={lastSeq}
-                thisOverBalls={thisOverBalls}
-              />
-            </div>
-
-            <aside
-              className="space-y-5 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-6"
-              aria-label="Predictions, leaderboard, and chat"
+          <>
+            <nav
+              aria-label="Jump to section"
+              className="mb-4 flex gap-2 overflow-x-auto pb-1 lg:hidden"
             >
-              <PredictionPanel
-                nextOver={nextOver}
-                latestBall={latestBall}
-                user={user}
-                token={token}
-                onOpenAuth={openAuth}
-                onAuthExpired={handleAuthExpired}
-                onPredicted={fetchLeaderboard}
-                onSyncNextOver={setNextOver}
-              />
-              <Leaderboard
-                rows={leaderboard}
-                loading={lbLoading}
-                error={lbError}
-                currentUserId={user?.id}
-                onRefresh={fetchLeaderboard}
-              />
-              <ChatPanel
-                messages={chatMessages}
-                loading={chatLoading}
-                user={user}
-                token={token}
-                onNewMessage={addChatMessage}
-                onOpenAuth={openAuth}
-                onAuthExpired={handleAuthExpired}
-              />
-            </aside>
+              {[
+                ['#scoreboard', 'Score'],
+                ['#predict', 'Predict'],
+                ['#leaderboard', 'Board'],
+                ['#chat', 'Chat'],
+                ['#ask', 'Ask'],
+                ['#ball-feed', 'Feed'],
+              ].map(([href, label]) => (
+                <a
+                  key={href}
+                  href={href}
+                  className="shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  {label}
+                </a>
+              ))}
+            </nav>
 
-            <div className="lg:col-span-2">
-              <BallFeed balls={balls} status={status} />
+            <div className="grid gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:items-start">
+              <div className="min-w-0 lg:col-span-2">
+                <Scoreboard
+                  match={match}
+                  score={score}
+                  status={status}
+                  lastSeq={lastSeq}
+                  thisOverBalls={thisOverBalls}
+                />
+              </div>
+
+              <aside
+                className="min-w-0 space-y-5 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-6"
+                aria-label="Predictions, leaderboard, chat, and ask the match"
+              >
+                <PredictionPanel
+                  nextOver={nextOver}
+                  latestBall={latestBall}
+                  user={user}
+                  token={token}
+                  onOpenAuth={openAuth}
+                  onAuthExpired={handleAuthExpired}
+                  onPredicted={fetchLeaderboard}
+                  onSyncNextOver={setNextOver}
+                />
+                <Leaderboard
+                  rows={leaderboard}
+                  loading={lbLoading}
+                  error={lbError}
+                  currentUserId={user?.id}
+                  onRefresh={fetchLeaderboard}
+                />
+                <ChatPanel
+                  messages={chatMessages}
+                  loading={chatLoading}
+                  user={user}
+                  token={token}
+                  onNewMessage={addChatMessage}
+                  onOpenAuth={openAuth}
+                  onAuthExpired={handleAuthExpired}
+                />
+                <AskPanel />
+              </aside>
+
+              <div className="min-w-0 lg:col-span-2">
+                <BallFeed balls={balls} status={status} />
+              </div>
             </div>
-          </div>
+          </>
         )}
       </main>
 

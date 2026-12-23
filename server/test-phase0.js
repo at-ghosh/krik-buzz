@@ -45,6 +45,7 @@ function collectWsBalls(url, stopWhen, timeoutMs = 10000) {
     const timer = setTimeout(() => done(new Error(`WS timeout (${timeoutMs}ms) on ${url}; got ${msgs.length} msgs`)), timeoutMs);
     ws.on('message', (raw) => {
       const msg = JSON.parse(raw.toString());
+      if (msg.type !== 'ball') return;
       msgs.push(msg);
       if (stopWhen(msgs)) done(null, msgs);
     });

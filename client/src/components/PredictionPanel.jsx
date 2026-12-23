@@ -145,8 +145,9 @@ export default function PredictionPanel({
 
   return (
     <section
+      id="predict"
       aria-labelledby="predict-heading"
-      className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"
+      className="scroll-mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -195,7 +196,7 @@ export default function PredictionPanel({
                     setSelected(b.value);
                     setError('');
                   }}
-                  className={`flex flex-col items-center rounded-xl border px-2 py-3 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-60 ${
+                  className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-2 py-3 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-60 ${
                     isChosen
                       ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
                       : 'border-slate-200 bg-slate-50 text-slate-900 hover:border-emerald-400 hover:bg-emerald-50/50'

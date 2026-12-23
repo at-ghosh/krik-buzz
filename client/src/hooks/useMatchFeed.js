@@ -16,6 +16,7 @@ export function useMatchFeed(matchId = 'demo') {
 
   const seenSeqRef = useRef(new Set());
   const seenChatIdsRef = useRef(new Set());
+  const pendingCommentaryRef = useRef(new Map());
   const lastSeqRef = useRef(0);
   const scoreSeqRef = useRef(0);
   const hasLoadedRef = useRef(false);
@@ -62,7 +63,13 @@ export function useMatchFeed(matchId = 'demo') {
         scoreSeqRef.current = msg.seq;
         latestScoreBall = msg;
       }
-      fresh.push(msg);
+      const pending = pendingCommentaryRef.current.get(msg.seq);
+      if (pending && !msg.commentary) {
+        fresh.push({ ...msg, commentary: pending.text, commentarySource: pending.source });
+        pendingCommentaryRef.current.delete(msg.seq);
+      } else {
+        fresh.push(msg);
+      }
     }
 
     if (fresh.length === 0) return;
@@ -93,6 +100,30 @@ export function useMatchFeed(matchId = 'demo') {
     });
   }, []);
 
+  const applyCommentary = useCallback((msg) => {
+    if (!msg || msg.type !== 'commentary' || !Number.isInteger(msg.ballSeq) || typeof msg.text !== 'string') {
+      return;
+    }
+    const source = msg.source === 'groq' ? 'groq' : 'template';
+    setBalls((prev) => {
+      let found = false;
+      const next = prev.map((b) => {
+        if (b.seq !== msg.ballSeq) return b;
+        found = true;
+        return { ...b, commentary: msg.text, commentarySource: source };
+      });
+      if (!found) {
+        pendingCommentaryRef.current.set(msg.ballSeq, { text: msg.text, source });
+        if (pendingCommentaryRef.current.size > 50) {
+          const oldestKey = pendingCommentaryRef.current.keys().next().value;
+          pendingCommentaryRef.current.delete(oldestKey);
+        }
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
   const connectWs = useCallback(() => {
     if (disposedRef.current) return;
     clearTimers();
@@ -119,6 +150,7 @@ export function useMatchFeed(matchId = 'demo') {
       try {
         const msg = JSON.parse(event.data);
         if (msg?.type === 'ball') applyBalls([msg]);
+        else if (msg?.type === 'commentary') applyCommentary(msg);
         else if (msg?.type === 'chat') applyChatMessages([msg]);
       } catch {
         // Ignore malformed messages without breaking the live stream.
@@ -143,7 +175,7 @@ export function useMatchFeed(matchId = 'demo') {
         connectWs();
       }, delay);
     };
-  }, [applyBalls, applyChatMessages, clearTimers, closeSocket, matchId]);
+  }, [applyBalls, applyChatMessages, applyCommentary, clearTimers, closeSocket, matchId]);
 
   const loadAndConnect = useCallback(async () => {
     if (disposedRef.current) return;

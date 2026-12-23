@@ -30,8 +30,9 @@ export default function Scoreboard({ match, score, status, lastSeq, thisOverBall
 
   return (
     <section
+      id="scoreboard"
       aria-label="Live scoreboard"
-      className="overflow-hidden rounded-2xl bg-slate-900 text-white shadow-lg ring-1 ring-white/10"
+      className="scroll-mt-4 overflow-hidden rounded-2xl bg-slate-900 text-white shadow-lg ring-1 ring-white/10"
     >
       <div className="bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-900 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -39,9 +40,10 @@ export default function Scoreboard({ match, score, status, lastSeq, thisOverBall
             <span
               role="status"
               aria-live="polite"
+              aria-atomic="true"
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide ring-1 ${meta.pillClass}`}
             >
-              <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} aria-hidden="true" />
+              <span className={`h-2 w-2 rounded-full motion-reduce:animate-none ${meta.dotClass}`} aria-hidden="true" />
               {meta.label}
             </span>
             {score && (
@@ -95,7 +97,7 @@ export default function Scoreboard({ match, score, status, lastSeq, thisOverBall
             </div>
           </div>
         ) : (
-          <div className="mt-4 h-16 w-48 animate-pulse rounded-lg bg-slate-800/80" aria-hidden="true" />
+          <div className="mt-4 h-16 w-48 animate-pulse motion-reduce:animate-none rounded-lg bg-slate-800/80" aria-hidden="true" />
         )}
 
         {runsNeeded !== null && (

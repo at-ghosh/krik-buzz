@@ -7,20 +7,51 @@ export default function AuthModal({ open, initialMode = 'login', onClose, onLogi
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const dialogRef = useRef(null);
   const firstInputRef = useRef(null);
+  const previousFocusRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     setMode(initialMode);
     setError('');
     setPassword('');
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      if (previousFocusRef.current instanceof HTMLElement) {
+        previousFocusRef.current.focus();
+      }
+    };
   }, [open, initialMode]);
 
   useEffect(() => {
     if (!open) return;
     firstInputRef.current?.focus();
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll(
+            'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -86,7 +117,10 @@ export default function AuthModal({ open, initialMode = 'login', onClose, onLogi
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200"
+      >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="auth-modal-title" className="text-lg font-bold text-slate-900">
@@ -111,6 +145,12 @@ export default function AuthModal({ open, initialMode = 'login', onClose, onLogi
         <div
           role="tablist"
           aria-label="Authentication mode"
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              switchMode(isSignup ? 'login' : 'signup');
+            }
+          }}
           className="mt-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1"
         >
           <button
@@ -137,7 +177,7 @@ export default function AuthModal({ open, initialMode = 'login', onClose, onLogi
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
+        <form onSubmit={handleSubmit} aria-busy={submitting} className="mt-4 space-y-3.5" noValidate>
           {isSignup && (
             <div>
               <label htmlFor="auth-name" className="block text-xs font-semibold text-slate-700">
