@@ -8,11 +8,14 @@ export function useMatchFeed(matchId = 'demo') {
   const [match, setMatch] = useState(null);
   const [score, setScore] = useState(null);
   const [balls, setBalls] = useState([]);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatLoading, setChatLoading] = useState(true);
   const [status, setStatus] = useState('loading'); // loading | live | reconnecting | error
   const [error, setError] = useState('');
   const [lastSeq, setLastSeq] = useState(0);
 
   const seenSeqRef = useRef(new Set());
+  const seenChatIdsRef = useRef(new Set());
   const lastSeqRef = useRef(0);
   const scoreSeqRef = useRef(0);
   const hasLoadedRef = useRef(false);
@@ -73,6 +76,23 @@ export function useMatchFeed(matchId = 'demo') {
     });
   }, []);
 
+  const applyChatMessages = useCallback((incoming) => {
+    const fresh = [];
+    for (const msg of incoming) {
+      if (!msg || msg.type !== 'chat' || !Number.isInteger(msg.id)) continue;
+      if (seenChatIdsRef.current.has(msg.id)) continue;
+      seenChatIdsRef.current.add(msg.id);
+      fresh.push(msg);
+    }
+    if (fresh.length === 0) return;
+
+    setChatMessages((prev) => {
+      const merged = [...prev, ...fresh];
+      merged.sort((a, b) => a.id - b.id);
+      return merged.slice(-100);
+    });
+  }, []);
+
   const connectWs = useCallback(() => {
     if (disposedRef.current) return;
     clearTimers();
@@ -99,6 +119,7 @@ export function useMatchFeed(matchId = 'demo') {
       try {
         const msg = JSON.parse(event.data);
         if (msg?.type === 'ball') applyBalls([msg]);
+        else if (msg?.type === 'chat') applyChatMessages([msg]);
       } catch {
         // Ignore malformed messages without breaking the live stream.
       }
@@ -122,7 +143,7 @@ export function useMatchFeed(matchId = 'demo') {
         connectWs();
       }, delay);
     };
-  }, [applyBalls, clearTimers, closeSocket, matchId]);
+  }, [applyBalls, applyChatMessages, clearTimers, closeSocket, matchId]);
 
   const loadAndConnect = useCallback(async () => {
     if (disposedRef.current) return;
@@ -171,12 +192,25 @@ export function useMatchFeed(matchId = 'demo') {
       hasLoadedRef.current = true;
       attemptRef.current = 0;
       connectWs();
+
+      // Load recent chat history in the background so it never blocks the scoreboard.
+      fetch(`/api/matches/${encodeURIComponent(matchId)}/chat?limit=50`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!disposedRef.current && Array.isArray(data?.messages)) {
+            applyChatMessages(data.messages);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!disposedRef.current) setChatLoading(false);
+        });
     } catch (err) {
       if (disposedRef.current) return;
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Unable to reach the Krikbuzz server.');
     }
-  }, [applyBalls, clearTimers, closeSocket, connectWs, matchId]);
+  }, [applyBalls, applyChatMessages, clearTimers, closeSocket, connectWs, matchId]);
 
   const refreshMatch = useCallback(async () => {
     try {
@@ -229,5 +263,25 @@ export function useMatchFeed(matchId = 'demo') {
     };
   }, [clearTimers, closeSocket, connectWs, loadAndConnect]);
 
-  return { match, score, balls, status, error, lastSeq, reconnect, refreshMatch, setNextOver };
+  const addChatMessage = useCallback(
+    (msg) => {
+      if (msg) applyChatMessages([msg]);
+    },
+    [applyChatMessages],
+  );
+
+  return {
+    match,
+    score,
+    balls,
+    chatMessages,
+    chatLoading,
+    addChatMessage,
+    status,
+    error,
+    lastSeq,
+    reconnect,
+    refreshMatch,
+    setNextOver,
+  };
 }

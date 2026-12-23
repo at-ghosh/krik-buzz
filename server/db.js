@@ -13,4 +13,10 @@ export const init = () => q(`
     user_id INT REFERENCES users, match_id TEXT, game INT, innings INT,
     over_no INT, bucket TEXT, points INT NOT NULL DEFAULT 0,
     UNIQUE (user_id, match_id, game, innings, over_no));
+  CREATE TABLE IF NOT EXISTS chat_messages (
+    id SERIAL PRIMARY KEY, match_id TEXT NOT NULL, user_id INT REFERENCES users,
+    user_name TEXT NOT NULL, text TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE INDEX IF NOT EXISTS chat_messages_match_idx
+    ON chat_messages (match_id, id DESC);
 `);

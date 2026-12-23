@@ -7,6 +7,7 @@ import BallFeed from './components/BallFeed.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import PredictionPanel from './components/PredictionPanel.jsx';
 import Leaderboard from './components/Leaderboard.jsx';
+import ChatPanel from './components/ChatPanel.jsx';
 import { getBallAnnouncement } from './lib/ballFormat.js';
 
 function isOverOrInningsEnd(ball) {
@@ -18,8 +19,20 @@ function isOverOrInningsEnd(ball) {
 }
 
 export default function App() {
-  const { match, score, balls, status, error, lastSeq, reconnect, refreshMatch, setNextOver } =
-    useMatchFeed('demo');
+  const {
+    match,
+    score,
+    balls,
+    chatMessages,
+    chatLoading,
+    addChatMessage,
+    status,
+    error,
+    lastSeq,
+    reconnect,
+    refreshMatch,
+    setNextOver,
+  } = useMatchFeed('demo');
   const { token, user, login, signup, logout } = useAuth();
 
   const [authModal, setAuthModal] = useState({ open: false, mode: 'login' });
@@ -298,7 +311,7 @@ export default function App() {
 
             <aside
               className="space-y-5 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-6"
-              aria-label="Predictions and leaderboard"
+              aria-label="Predictions, leaderboard, and chat"
             >
               <PredictionPanel
                 nextOver={nextOver}
@@ -316,6 +329,15 @@ export default function App() {
                 error={lbError}
                 currentUserId={user?.id}
                 onRefresh={fetchLeaderboard}
+              />
+              <ChatPanel
+                messages={chatMessages}
+                loading={chatLoading}
+                user={user}
+                token={token}
+                onNewMessage={addChatMessage}
+                onOpenAuth={openAuth}
+                onAuthExpired={handleAuthExpired}
               />
             </aside>
 

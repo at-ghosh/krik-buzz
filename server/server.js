@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
 import { q, init } from './db.js';
 import { startSim, score, lastSeq, nextOver } from './sim.js';
+import { moderateChat } from './ai.js';
 
 const { DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
 if (!DATABASE_URL) throw new Error('Set DATABASE_URL in .env');
@@ -105,6 +106,76 @@ app.get('/api/matches/:id/leaderboard', async (req, res) => res.json({
     GROUP BY u.id ORDER BY points DESC, u.name LIMIT 50`),
 }));
 
+// ---- chat rate limiter: max 5 messages per 10s per user per match ----
+const CHAT_WINDOW_MS = 10_000;
+const CHAT_MAX_MSGS = 5;
+const CHAT_MAX_LEN = 280;
+const chatHits = new Map();
+function checkChatRateLimit(key) {
+  const now = Date.now();
+  const recent = (chatHits.get(key) || []).filter((ts) => now - ts < CHAT_WINDOW_MS);
+  if (recent.length >= CHAT_MAX_MSGS) {
+    chatHits.set(key, recent);
+    const retryAfterSec = Math.max(1, Math.ceil((CHAT_WINDOW_MS - (now - recent[0])) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  chatHits.set(key, recent);
+  if (chatHits.size > 1000) {
+    for (const [k, times] of chatHits) {
+      if (times.every((ts) => now - ts >= CHAT_WINDOW_MS)) chatHits.delete(k);
+    }
+  }
+  return { allowed: true };
+}
+
+app.get('/api/matches/:id/chat', async (req, res) => {
+  const raw = Number(req.query.limit);
+  const limit = Number.isFinite(raw) ? Math.max(1, Math.min(100, Math.trunc(raw))) : 50;
+  const rows = await q(
+    `SELECT id, match_id AS "matchId", user_id AS "userId", user_name AS name,
+            text, created_at AS "createdAt"
+     FROM chat_messages WHERE match_id='demo' ORDER BY id DESC LIMIT $1`,
+    [limit],
+  );
+  res.json({ messages: rows.reverse().map((r) => ({ type: 'chat', ...r })) });
+});
+
+app.post('/api/matches/:id/chat', auth(), async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  if (!text || text.length > CHAT_MAX_LEN) {
+    return res.status(400).json({ error: `Message must be 1 to ${CHAT_MAX_LEN} characters` });
+  }
+
+  const limit = checkChatRateLimit(`${req.params.id}:${req.user.id}`);
+  if (!limit.allowed) {
+    res.set('Retry-After', String(limit.retryAfterSec));
+    return res.status(429).json({
+      error: 'Too many messages — max 5 per 10 seconds',
+      retryAfterSec: limit.retryAfterSec,
+    });
+  }
+
+  const mod = await moderateChat(text);
+  if (!mod.allowed) {
+    return res.status(422).json({ error: mod.reason || 'Message blocked by moderation' });
+  }
+
+  const [user] = await q('SELECT name FROM users WHERE id=$1', [req.user.id]);
+  if (!user) return res.status(401).json({ error: 'Please log in' });
+
+  const [row] = await q(
+    `INSERT INTO chat_messages (match_id, user_id, user_name, text)
+     VALUES ('demo', $1, $2, $3)
+     RETURNING id, match_id AS "matchId", user_id AS "userId", user_name AS name,
+               text, created_at AS "createdAt"`,
+    [req.user.id, user.name, text],
+  );
+  const msg = { type: 'chat', ...row };
+  publish(msg);
+  res.status(201).json(msg);
+});
+
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => {
   await step();
   res.json({ lastSeq: lastSeq() });
@@ -133,7 +204,7 @@ new WebSocketServer({ server, path: '/ws' }).on('connection', async (ws, req) =>
     }
     for (const msg of client.buffer) {
       if (ws.readyState !== 1) return;
-      if (msg.seq > last) ws.send(JSON.stringify(msg));
+      if (msg.type !== 'ball' || msg.seq > last) ws.send(JSON.stringify(msg));
     }
     client.buffer = null;
   } catch (e) {
