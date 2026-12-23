@@ -310,7 +310,7 @@ export default function App() {
           <>
             <nav
               aria-label="Jump to section"
-              className="mb-4 flex gap-2 overflow-x-auto pb-1 lg:hidden"
+              className="-mx-1.5 mb-3 flex gap-2 overflow-x-auto px-1.5 py-1.5 lg:hidden"
             >
               {[
                 ['#scoreboard', 'Score'],
