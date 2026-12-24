@@ -9,6 +9,7 @@ import PredictionPanel from './components/PredictionPanel.jsx';
 import Leaderboard from './components/Leaderboard.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
 import AskPanel from './components/AskPanel.jsx';
+import SummaryPanel from './components/SummaryPanel.jsx';
 import { getBallAnnouncement } from './lib/ballFormat.js';
 
 function isOverOrInningsEnd(ball) {
@@ -27,6 +28,7 @@ export default function App() {
     chatMessages,
     chatLoading,
     addChatMessage,
+    liveSummary,
     status,
     error,
     lastSeq,
@@ -314,6 +316,7 @@ export default function App() {
             >
               {[
                 ['#scoreboard', 'Score'],
+                ['#summary', 'Summary'],
                 ['#predict', 'Predict'],
                 ['#leaderboard', 'Board'],
                 ['#chat', 'Chat'],
@@ -374,7 +377,8 @@ export default function App() {
                 <AskPanel />
               </aside>
 
-              <div className="min-w-0 lg:col-span-2">
+              <div className="min-w-0 space-y-6 lg:col-span-2">
+                <SummaryPanel liveSummary={liveSummary} currentInnings={score?.innings} />
                 <BallFeed balls={balls} status={status} />
               </div>
             </div>

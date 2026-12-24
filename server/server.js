@@ -11,6 +11,7 @@ import { q, init } from './db.js';
 import { startSim, score, lastSeq, nextOver } from './sim.js';
 import { moderateChat, generateCommentary } from './ai.js';
 import { answerMatchQuestion } from './ask.js';
+import { getInningsSummary } from './summary.js';
 
 const { DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
 if (!DATABASE_URL) throw new Error('Set DATABASE_URL in .env');
@@ -53,6 +54,20 @@ async function attachCommentary(ball) {
     text,
     source,
   });
+
+  const inningsEnded =
+    ball.score.wickets === 10 ||
+    (ball.extra === null && ball.score.overs === '20.0') ||
+    (ball.score.target !== null && ball.score.runs >= ball.score.target);
+  if (inningsEnded) {
+    getInningsSummary(ball.matchId, {
+      game: ball.game,
+      innings: ball.innings,
+      useAi: clients.size > 0,
+    })
+      .then((summary) => publish({ type: 'summary', matchId: ball.matchId, ...summary }))
+      .catch((err) => console.error('Summary error:', err));
+  }
 }
 
 const publishMatchEvent = (msg) => {
@@ -204,6 +219,15 @@ app.post('/api/matches/:id/chat', auth(), async (req, res) => {
   const msg = { type: 'chat', ...row };
   publish(msg);
   res.status(201).json(msg);
+});
+
+app.get('/api/matches/:id/summary', async (req, res) => {
+  const rawGame = Number(req.query.game);
+  const game = Number.isInteger(rawGame) && rawGame >= 1 ? rawGame : undefined;
+  const rawInn = Number(req.query.innings);
+  const innings = rawInn === 1 || rawInn === 2 ? rawInn : undefined;
+  const summary = await getInningsSummary(req.params.id, { game, innings, useAi: true });
+  res.json(summary);
 });
 
 app.post('/api/matches/:id/ask', async (req, res) => {

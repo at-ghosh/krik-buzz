@@ -10,6 +10,7 @@ export function useMatchFeed(matchId = 'demo') {
   const [balls, setBalls] = useState([]);
   const [chatMessages, setChatMessages] = useState([]);
   const [chatLoading, setChatLoading] = useState(true);
+  const [liveSummary, setLiveSummary] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | live | reconnecting | error
   const [error, setError] = useState('');
   const [lastSeq, setLastSeq] = useState(0);
@@ -152,6 +153,7 @@ export function useMatchFeed(matchId = 'demo') {
         if (msg?.type === 'ball') applyBalls([msg]);
         else if (msg?.type === 'commentary') applyCommentary(msg);
         else if (msg?.type === 'chat') applyChatMessages([msg]);
+        else if (msg?.type === 'summary') setLiveSummary(msg);
       } catch {
         // Ignore malformed messages without breaking the live stream.
       }
@@ -309,6 +311,7 @@ export function useMatchFeed(matchId = 'demo') {
     chatMessages,
     chatLoading,
     addChatMessage,
+    liveSummary,
     status,
     error,
     lastSeq,

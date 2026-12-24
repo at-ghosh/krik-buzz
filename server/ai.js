@@ -392,3 +392,72 @@ export async function classifyMatchIntent(question) {
     return classifyIntentFallback(clean);
   }
 }
+
+function templateInningsSummary(stats) {
+  const { game, innings, battingTeam, runs, wickets, overs, runRate, target, topBatter, topBowler, fours, sixes, biggestOver } = stats;
+  const chaseNote =
+    target !== null
+      ? runs >= target
+        ? ` They chased down the target of ${target}.`
+        : ` They finished short of the ${target} target.`
+      : '';
+  const summary = `Game ${game}, Innings ${innings}: ${battingTeam} posted ${runs}/${wickets} in ${overs} overs (RR ${runRate}).${chaseNote}`;
+
+  const highlights = [];
+  if (topBatter) {
+    highlights.push(
+      `Top batter: ${topBatter.name} scored ${topBatter.runs} off ${topBatter.balls} balls (${topBatter.fours} fours, ${topBatter.sixes} sixes).`,
+    );
+  } else {
+    highlights.push(`${battingTeam} have ${runs}/${wickets} after ${overs} overs.`);
+  }
+  if (topBowler && topBowler.wickets > 0) {
+    highlights.push(
+      `Bowling standout: ${topBowler.name} took ${topBowler.wickets}/${topBowler.runs} in ${topBowler.overs} overs.`,
+    );
+  } else {
+    highlights.push(`Boundary tally: ${fours} fours and ${sixes} sixes (${fours + sixes} total boundaries).`);
+  }
+  if (biggestOver) {
+    highlights.push(
+      `Biggest over: Over ${biggestOver.over} produced ${biggestOver.runs} runs and ${biggestOver.wickets} wicket${biggestOver.wickets === 1 ? '' : 's'}.`,
+    );
+  } else {
+    highlights.push(`Total wickets fallen: ${wickets}.`);
+  }
+  return { summary, highlights, source: 'template' };
+}
+
+export async function generateInningsSummary(stats, { useAi = true } = {}) {
+  if (!useAi || !process.env.GROQ_API_KEY) {
+    return templateInningsSummary(stats);
+  }
+  try {
+    const raw = await groqChat({
+      json: true,
+      maxTokens: 384,
+      temperature: 0.3,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a concise cricket analyst. Given JSON innings stats, return JSON ONLY: {"summary": string, "highlights": [string, string, string]}. "summary" must be 1 crisp sentence. "highlights" must have EXACTLY 3 short bullet strings. Use ONLY facts and numbers from the JSON — never invent numbers, speeds, shot types, or stats.',
+        },
+        { role: 'user', content: JSON.stringify(stats) },
+      ],
+    });
+    const parsed = parseJsonResponse(raw);
+    const summary = typeof parsed?.summary === 'string' ? parsed.summary.trim() : '';
+    const highlights = Array.isArray(parsed?.highlights)
+      ? parsed.highlights.map((h) => (typeof h === 'string' ? h.trim() : '')).filter(Boolean).slice(0, 3)
+      : [];
+    const allText = `${summary} ${highlights.join(' ')}`;
+    if (!summary || highlights.length !== 3 || hasInventedNumber(allText, stats)) {
+      return templateInningsSummary(stats);
+    }
+    return { summary, highlights, source: 'groq' };
+  } catch (err) {
+    console.warn('Innings summary AI unavailable, using template fallback:', err.message);
+    return templateInningsSummary(stats);
+  }
+}
