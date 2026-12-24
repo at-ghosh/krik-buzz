@@ -252,7 +252,15 @@ app.use('/api', (req, res) => {
 // Serve the built React app from the same origin when client/dist exists.
 const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
+  app.use(
+    express.static(clientDist, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('sw.js')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    }),
+  );
   // Express 5-safe SPA fallback (avoids app.get('*') PathError in path-to-regexp v8).
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path === '/ws' || req.path.startsWith('/api')) return next();

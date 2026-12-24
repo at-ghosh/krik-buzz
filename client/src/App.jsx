@@ -29,6 +29,7 @@ export default function App() {
     chatLoading,
     addChatMessage,
     liveSummary,
+    offlineSavedAt,
     status,
     error,
     lastSeq,
@@ -267,7 +268,9 @@ export default function App() {
             className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
           >
             <span>
-              Connection interrupted. Reconnecting from ball #{lastSeq} so you miss nothing...
+              {offlineSavedAt
+                ? `Offline mode — showing saved scorecard from ${new Date(offlineSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Will sync from ball #${lastSeq} when back online.`
+                : `Connection interrupted. Reconnecting from ball #${lastSeq} so you miss nothing...`}
             </span>
             <button
               type="button"

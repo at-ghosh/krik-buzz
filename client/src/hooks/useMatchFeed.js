@@ -3,6 +3,27 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const INITIAL_HISTORY_COUNT = 30;
 const MAX_BALLS = 200;
 const BACKOFF_STEPS_MS = [500, 1000, 2000, 4000, 8000, 10000];
+const SNAPSHOT_KEY = 'krikbuzz_offline_snapshot';
+
+function saveSnapshot(snapshot) {
+  try {
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function loadSnapshot(matchId) {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.match?.id !== matchId || !parsed.score) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export function useMatchFeed(matchId = 'demo') {
   const [match, setMatch] = useState(null);
@@ -11,6 +32,7 @@ export function useMatchFeed(matchId = 'demo') {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatLoading, setChatLoading] = useState(true);
   const [liveSummary, setLiveSummary] = useState(null);
+  const [offlineSavedAt, setOfflineSavedAt] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | live | reconnecting | error
   const [error, setError] = useState('');
   const [lastSeq, setLastSeq] = useState(0);
@@ -140,6 +162,7 @@ export function useMatchFeed(matchId = 'demo') {
       if (disposedRef.current || wsRef.current !== ws) return;
       setStatus('live');
       setError('');
+      setOfflineSavedAt(null);
       // Reset backoff only after the socket stays healthy briefly.
       stableTimerRef.current = setTimeout(() => {
         attemptRef.current = 0;
@@ -225,6 +248,7 @@ export function useMatchFeed(matchId = 'demo') {
 
       hasLoadedRef.current = true;
       attemptRef.current = 0;
+      setOfflineSavedAt(null);
       connectWs();
 
       // Load recent chat history in the background so it never blocks the scoreboard.
@@ -241,6 +265,22 @@ export function useMatchFeed(matchId = 'demo') {
         });
     } catch (err) {
       if (disposedRef.current) return;
+      const snap = loadSnapshot(matchId);
+      if (snap) {
+        setMatch(snap.match);
+        setScore(snap.score);
+        if (Array.isArray(snap.balls) && snap.balls.length > 0) {
+          applyBalls(snap.balls);
+        } else if (Number.isInteger(snap.lastSeq)) {
+          lastSeqRef.current = snap.lastSeq;
+          setLastSeq(snap.lastSeq);
+        }
+        setOfflineSavedAt(snap.savedAt || null);
+        setChatLoading(false);
+        setStatus('reconnecting');
+        setError('Offline mode — showing saved scorecard snapshot.');
+        return;
+      }
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Unable to reach the Krikbuzz server.');
     }
@@ -274,6 +314,17 @@ export function useMatchFeed(matchId = 'demo') {
   }, [connectWs, loadAndConnect]);
 
   useEffect(() => {
+    if (!match || !score || offlineSavedAt) return;
+    saveSnapshot({
+      match,
+      score,
+      balls: balls.slice(0, INITIAL_HISTORY_COUNT),
+      lastSeq,
+      savedAt: new Date().toISOString(),
+    });
+  }, [match, score, balls, lastSeq, offlineSavedAt]);
+
+  useEffect(() => {
     disposedRef.current = false;
     loadAndConnect();
 
@@ -287,11 +338,18 @@ export function useMatchFeed(matchId = 'demo') {
       }
     };
 
+    const handleOffline = () => {
+      if (disposedRef.current) return;
+      if (hasLoadedRef.current) setStatus('reconnecting');
+    };
+
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     return () => {
       disposedRef.current = true;
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       clearTimers();
       closeSocket();
     };
@@ -312,6 +370,7 @@ export function useMatchFeed(matchId = 'demo') {
     chatLoading,
     addChatMessage,
     liveSummary,
+    offlineSavedAt,
     status,
     error,
     lastSeq,
