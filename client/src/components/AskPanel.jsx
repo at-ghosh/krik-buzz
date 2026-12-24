@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api.js';
 
 const SUGGESTIONS = [
@@ -8,11 +8,26 @@ const SUGGESTIONS = [
   'Last over',
 ];
 
+function getSpeechRecognition() {
+  if (typeof window === 'undefined') return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
 export default function AskPanel({ matchId = 'demo' }) {
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
+  const voiceSupported = Boolean(getSpeechRecognition());
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+    };
+  }, []);
 
   const submitQuestion = async (raw) => {
     const clean = raw.trim();
@@ -52,6 +67,54 @@ export default function AskPanel({ matchId = 'demo' }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     submitQuestion(question);
+  };
+
+  const toggleVoice = () => {
+    const SpeechRec = getSpeechRecognition();
+    if (!SpeechRec) return;
+
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    setError('');
+    const recognition = new SpeechRec();
+    recognition.lang = navigator.language || 'en-IN';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognitionRef.current = recognition;
+
+    recognition.onstart = () => setListening(true);
+    recognition.onend = () => {
+      setListening(false);
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+    };
+    recognition.onerror = (event) => {
+      setListening(false);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setError('Microphone permission denied. Type your question instead.');
+      } else if (event.error === 'no-speech') {
+        setError('No speech detected. Try again.');
+      } else if (event.error !== 'aborted') {
+        setError('Voice input failed. Type your question instead.');
+      }
+    };
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
+      if (transcript) {
+        setQuestion(transcript);
+        submitQuestion(transcript);
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+      setError('Could not start voice input right now.');
+    }
   };
 
   return (
@@ -99,6 +162,36 @@ export default function AskPanel({ matchId = 'demo' }) {
           placeholder="e.g. Who took the most wickets?"
           className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-2 focus:outline-offset-0 focus:outline-emerald-600/30"
         />
+        {voiceSupported && (
+          <button
+            type="button"
+            onClick={toggleVoice}
+            disabled={loading}
+            aria-pressed={listening}
+            aria-label={listening ? 'Stop voice input' : 'Ask with voice'}
+            title={listening ? 'Stop listening' : 'Ask with voice'}
+            className={`inline-flex shrink-0 items-center justify-center rounded-xl border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
+              listening
+                ? 'border-red-500 bg-red-600 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <svg
+              className={`h-4 w-4 ${listening ? 'animate-pulse motion-reduce:animate-none' : ''}`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" x2="12" y1="19" y2="22" />
+            </svg>
+          </button>
+        )}
         <button
           type="submit"
           disabled={loading || !question.trim()}
@@ -107,6 +200,12 @@ export default function AskPanel({ matchId = 'demo' }) {
           {loading ? '...' : 'Ask'}
         </button>
       </form>
+
+      {listening && (
+        <p className="mt-2 text-xs font-medium text-red-700" aria-live="polite">
+          Listening... speak your question about the match.
+        </p>
+      )}
 
       {error && (
         <p

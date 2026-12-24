@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMatchFeed } from './hooks/useMatchFeed.js';
 import { useAuth } from './hooks/useAuth.js';
+import { useWicketAlerts } from './hooks/useWicketAlerts.js';
 import { apiFetch } from './lib/api.js';
 import Scoreboard from './components/Scoreboard.jsx';
 import BallFeed from './components/BallFeed.jsx';
@@ -51,6 +52,7 @@ export default function App() {
 
   const latestBall = balls[0] || null;
   const nextOver = match?.nextOver || null;
+  const wicketAlerts = useWicketAlerts(latestBall, status);
 
   const thisOverBalls = useMemo(() => {
     if (!latestBall) return [];
@@ -181,6 +183,33 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {wicketAlerts.supported && (
+              <button
+                type="button"
+                onClick={wicketAlerts.toggle}
+                disabled={wicketAlerts.permission === 'denied'}
+                aria-pressed={wicketAlerts.enabled}
+                title={
+                  wicketAlerts.permission === 'denied'
+                    ? 'Notifications are blocked in browser settings'
+                    : wicketAlerts.enabled
+                      ? 'Disable wicket alerts'
+                      : 'Enable wicket alerts'
+                }
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
+                  wicketAlerts.enabled
+                    ? 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {wicketAlerts.permission === 'denied'
+                  ? 'Alerts blocked'
+                  : wicketAlerts.enabled
+                    ? 'Alerts on'
+                    : 'Wicket alerts'}
+              </button>
+            )}
+
             {(status === 'reconnecting' || status === 'error') && (
               <button
                 type="button"
@@ -245,6 +274,25 @@ export default function App() {
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
         </div>
+
+        {wicketAlerts.wicketToast && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-600 px-4 py-3 text-sm font-medium text-white shadow-md"
+          >
+            <span>
+              <strong className="font-bold uppercase tracking-wide">Wicket!</strong>{' '}
+              {wicketAlerts.wicketToast.text}
+            </span>
+            <button
+              type="button"
+              onClick={wicketAlerts.dismissToast}
+              className="rounded-md bg-red-800 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {adminNotice && (
           <div
