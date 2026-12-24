@@ -1,5 +1,5 @@
 import { q } from './db.js';
-import { currentGame } from './sim.js';
+import { getCurrentGame } from './matchState.js';
 import { generateInningsSummary } from './ai.js';
 
 const summaryCache = new Map();
@@ -10,7 +10,7 @@ function fmtOvers(legalBalls) {
 }
 
 export async function getInningsSummary(matchId, { game, innings, useAi = true } = {}) {
-  const targetGame = Number.isInteger(game) && game >= 1 ? game : currentGame();
+  const targetGame = Number.isInteger(game) && game >= 1 ? game : getCurrentGame();
   let targetInnings = innings === 1 || innings === 2 ? innings : null;
 
   if (!targetInnings) {

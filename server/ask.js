@@ -1,5 +1,5 @@
 import { q } from './db.js';
-import { score, currentGame } from './sim.js';
+import { getScore, getCurrentGame } from './matchState.js';
 import { classifyMatchIntent } from './ai.js';
 
 const REFUSAL_TEXT =
@@ -10,7 +10,7 @@ function fmtOvers(legalBalls) {
 }
 
 export async function answerMatchQuestion(matchId, question) {
-  const g = currentGame();
+  const g = getCurrentGame();
   const intentObj = await classifyMatchIntent(question);
   const { intent, over, innings, player, source } = intentObj;
 
@@ -32,7 +32,7 @@ export async function answerMatchQuestion(matchId, question) {
   }
 
   if (intent === 'score') {
-    const s = score();
+    const s = getScore();
     const needed = s.target !== null ? Math.max(0, s.target - s.runs) : 0;
     const targetText =
       s.target !== null
@@ -204,7 +204,7 @@ export async function answerMatchQuestion(matchId, question) {
       targetInnings = latest.innings;
       targetOver = latest.over;
     } else if (!targetInnings) {
-      targetInnings = score().innings;
+      targetInnings = getScore().innings;
     }
 
     const [row] = await q(

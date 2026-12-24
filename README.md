@@ -10,7 +10,7 @@ A real-time, mobile-first cricket match centre with AI commentary, over predicti
 
 ```mermaid
 flowchart LR
-    Browser["React + Vite + Tailwind\n(Mobile-first UI)"]
+    Browser["React + Vite + Tailwind\n(Mobile-first PWA UI)"]
     API["Express 5 Server\n(REST + Static client/dist)"]
     WS["WebSocket /ws\n(Replay-then-live)"]
     Sim["Match Simulator\n(Looping demo match, seq++)"]
@@ -37,6 +37,14 @@ flowchart LR
 - **M6 Grounded AI:** Non-blocking one-line commentary per ball (`ballSeq`, never `seq`, saved in `balls.data` JSONB, number-checked, template fallback + cooldown). "Ask the match" maps questions to 11 fixed intents; parameterized SQL scoped to `currentGame()` writes every number and refuses unanswerable questions.
 - **M7 Responsive & Accessible UI:** Single-DOM responsive grid, mobile quick-jump pills, loading skeletons, empty/error states, WCAG AA contrast, skip link, `aria-live` updates, modal focus trap, and `prefers-reduced-motion` support.
 
+## Extras & Bonuses Implemented
+
+- **G2 AI Innings Summary:** `GET /api/matches/:id/summary?innings=1|2&game=<n>` computes stats in SQL, generates a 1-sentence recap + 3 highlights via Groq (with `hasInventedNumber()` guard + template fallback + caching), and pushes live `type:"summary"` events when an innings ends.
+- **Offline Scorecard PWA:** Web app manifest, SVG icon, Service Worker (`network-first` for HTML + read-only scorecard APIs, `cache-first` for static assets, never caches auth/mutations), plus `localStorage` snapshot fallback with timestamp.
+- **Wicket Push Notifications:** Opt-in browser/SW notifications on live wickets (skips replayed history) plus an in-page **Wicket!** alert banner.
+- **Voice Ask:** Web Speech API mic button inside **Ask the match** that feeds the transcript into the same SQL-grounded `/ask` endpoint.
+- **G1 Two WebSocket Instances with Redis Pub/Sub:** Optional `REDIS_URL` + `RUN_SIM=true|false` leader/follower mode keeps a single simulator while sharing live events, match state, and admin `simulate` commands across instances.
+
 ## Required Contract
 
 | Method | Path | Purpose |
@@ -52,6 +60,7 @@ flowchart LR
 | `GET` | `/api/matches/:id/chat?limit=50` | Recent persisted chat messages |
 | `POST` | `/api/matches/:id/chat` | Auth; `{text}` (`422` moderated, `429` rate limited) |
 | `POST` | `/api/matches/:id/ask` | `{question}` → `{"answer":"...", intent, game}` |
+| `GET` | `/api/matches/:id/summary` | Optional `?innings=1|2&game=<n>`; returns summary + 3 highlights (G2) |
 | `POST` | `/api/matches/:id/simulate` | Admin auth only; bowls one ball immediately |
 
 ## Environment Variables (`server/.env`)
@@ -67,6 +76,8 @@ flowchart LR
 | `GROQ_MODEL` | No | `openai/gpt-oss-20b` | Chat/commentary/intent model ID |
 | `GROQ_MODERATION_MODEL` | No | `GROQ_MODEL` | Moderation model ID (also supports `meta-llama/llama-guard-4-12b`) |
 | `GROQ_COMMENTARY_ALL` | No | `false` | Set `true` to use live AI on quiet dots/singles too (uses more quota) |
+| `REDIS_URL` | No | unset | Optional Redis URL for G1 two-instance pub/sub + shared match state |
+| `RUN_SIM` | No | `true` | Set `false` on follower instances so only one server runs the simulator |
 
 See [server/.env.example](server/.env.example).
 
@@ -108,9 +119,26 @@ BASE_URL=https://your-app.example.com npm --prefix server run test:all
 
 *Note: running the test suites inserts temporary test fan users, predictions, and chat messages into the target database.*
 
+## Running G1 (Two WebSocket Instances with Redis)
+
+```bash
+# Start Redis (local or Upstash/Redis Cloud URL in REDIS_URL)
+# Terminal 1 — Leader (runs simulator)
+cd server
+PORT=3000 RUN_SIM=true REDIS_URL=redis://localhost:6379 npm start
+
+# Terminal 2 — Follower (no simulator, shares state + events via Redis)
+cd server
+PORT=3001 RUN_SIM=false REDIS_URL=redis://localhost:6379 npm start
+
+# Terminal 3 — Verify cross-instance fan-out, chat, state sync, and simulate forwarding
+cd server
+node --env-file=.env test-g1.js
+```
+
 ## Deployment (Single Service)
 
-**Important:** Choose a host that **does not sleep** (e.g., Railway, Render paid Starter, Fly.io with `min_machines_running = 1` / `auto_stop_machines = 'off'`, or a VPS). Sleeping free tiers pause the Node process and stop the live `demo` match loop.
+**Important:** **Vercel serverless functions cannot run `server/`** (no long-lived WebSockets or continuous match loop). Choose an **always-on** Node host that **does not sleep**—e.g., **Railway**, **Render paid Starter**, **Fly.io** (`min_machines_running = 1` / `auto_stop_machines = 'off'`), or a VPS. (If you want Vercel for the frontend only, `server/` still needs one of those always-on hosts plus CORS + API/WS URL env vars.)
 
 1. Push the repository to GitHub (confirm `server/.env` is ignored by `.gitignore`).
 2. Create one Node 22.9+ web service pointing to the repo root:

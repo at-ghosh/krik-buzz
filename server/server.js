@@ -8,12 +8,29 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
 import { q, init } from './db.js';
-import { startSim, score, lastSeq, nextOver } from './sim.js';
+import { startSim, score, lastSeq, currentGame, nextOver } from './sim.js';
+import {
+  setMatchStateProvider,
+  getScore,
+  getLastSeq,
+  getCurrentGame,
+  getNextOver,
+} from './matchState.js';
+import { createRealtime } from './realtime.js';
 import { moderateChat, generateCommentary } from './ai.js';
 import { answerMatchQuestion } from './ask.js';
 import { getInningsSummary } from './summary.js';
 
-const { DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
+const {
+  DATABASE_URL,
+  JWT_SECRET,
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  REDIS_URL,
+  RUN_SIM = 'true',
+  PORT = 3000,
+} = process.env;
+const isLeader = RUN_SIM !== 'false';
 if (!DATABASE_URL) throw new Error('Set DATABASE_URL in .env');
 if (!JWT_SECRET) throw new Error('Set JWT_SECRET in .env');
 await init();
@@ -22,14 +39,71 @@ if (ADMIN_EMAIL && ADMIN_PASSWORD) {
     ON CONFLICT (email) DO NOTHING`, [ADMIN_EMAIL.trim().toLowerCase(), await bcrypt.hash(ADMIN_PASSWORD, 10)]);
 }
 
-// ---- realtime ----
+// ---- realtime (single-instance or Redis pub/sub for G1) ----
 const clients = new Set();
-const publish = (msg) => {
+const broadcastLocal = (msg) => {
   for (const c of clients) {
     if (c.buffer) c.buffer.push(msg);
     else if (c.ws.readyState === 1) c.ws.send(JSON.stringify(msg));
   }
 };
+
+let remoteState = {
+  score: {
+    innings: 1,
+    battingTeam: 'Bengaluru Blazers',
+    target: null,
+    runs: 0,
+    wickets: 0,
+    overs: '0.0',
+    runRate: 0,
+  },
+  lastSeq: 0,
+  game: 1,
+  nextOver: { game: 1, innings: 1, over: 1 },
+};
+
+const applyRemoteState = (state) => {
+  if (!state || typeof state !== 'object') return;
+  if (Number.isInteger(state.lastSeq) && state.lastSeq < remoteState.lastSeq) return;
+  remoteState = { ...remoteState, ...state };
+};
+
+let step = null;
+const realtime = await createRealtime({
+  redisUrl: REDIS_URL,
+  isLeader,
+  onRemoteEvent: (msg) => {
+    if (msg?.type === 'ball' && Number.isInteger(msg.seq) && msg.seq >= remoteState.lastSeq) {
+      remoteState = {
+        ...remoteState,
+        lastSeq: msg.seq,
+        game: msg.game ?? remoteState.game,
+        score: msg.score || remoteState.score,
+      };
+    }
+    broadcastLocal(msg);
+  },
+  onRemoteState: applyRemoteState,
+  onSimulateCommand: async () => {
+    if (!step) return getLastSeq();
+    await step();
+    return lastSeq();
+  },
+});
+
+const publish = (msg) => {
+  broadcastLocal(msg);
+  realtime.publishEvent(msg);
+};
+
+const snapshotLocalState = () => ({
+  score: score(),
+  lastSeq: lastSeq(),
+  game: currentGame(),
+  nextOver: nextOver(),
+});
+
 const parseSince = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(0, Math.min(2147483647, Math.trunc(n))) : 0;
@@ -73,11 +147,39 @@ async function attachCommentary(ball) {
 const publishMatchEvent = (msg) => {
   publish(msg);
   if (msg?.type === 'ball') {
+    if (isLeader) realtime.publishState(snapshotLocalState());
     attachCommentary(msg).catch((err) => console.error('Commentary error:', err));
   }
 };
 
-const step = await startSim(publishMatchEvent);
+if (isLeader) {
+  setMatchStateProvider({ score, lastSeq, currentGame, nextOver });
+  step = await startSim(publishMatchEvent);
+  realtime.publishState(snapshotLocalState());
+} else {
+  const cached = await realtime.loadState();
+  if (cached) {
+    applyRemoteState(cached);
+  } else {
+    const [latest] = await q(
+      `SELECT seq, game, data FROM balls WHERE match_id='demo' ORDER BY seq DESC LIMIT 1`,
+    );
+    if (latest) {
+      remoteState = {
+        ...remoteState,
+        lastSeq: latest.seq,
+        game: latest.game,
+        score: latest.data?.score || remoteState.score,
+      };
+    }
+  }
+  setMatchStateProvider({
+    score: () => remoteState.score,
+    lastSeq: () => remoteState.lastSeq,
+    currentGame: () => remoteState.game,
+    nextOver: () => remoteState.nextOver,
+  });
+}
 const app = express();
 app.use(cors(), express.json({ limit: '10kb' }));
 
@@ -126,7 +228,7 @@ app.post('/api/auth/login', async (req, res) => {
 // ---- match ----
 app.get('/api/matches', (req, res) => res.json({ matches: [
   { id: 'demo', name: 'Bengaluru Blazers vs Kolkata Kings', status: 'live',
-    score: score(), lastSeq: lastSeq(), nextOver: nextOver() },
+    score: getScore(), lastSeq: getLastSeq(), nextOver: getNextOver() },
 ] }));
 
 app.get('/api/matches/:id/balls', async (req, res) =>
@@ -135,7 +237,7 @@ app.get('/api/matches/:id/balls', async (req, res) =>
 app.post('/api/matches/:id/predictions', auth(), async (req, res) => {
   const { innings, over, bucket } = req.body || {};
   if (!['0-5', '6-10', '11+'].includes(bucket)) return res.status(400).json({ error: 'Invalid bucket' });
-  const open = nextOver();
+  const open = getNextOver();
   if (innings !== open.innings || over !== open.over)
     return res.status(409).json({ error: 'That over is not open for predictions', open });
   const [row] = await q(`INSERT INTO predictions (user_id,match_id,game,innings,over_no,bucket)
@@ -240,8 +342,15 @@ app.post('/api/matches/:id/ask', async (req, res) => {
 });
 
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => {
-  await step();
-  res.json({ lastSeq: lastSeq() });
+  if (isLeader) {
+    await step();
+    return res.json({ lastSeq: lastSeq() });
+  }
+  if (!realtime.enabled) {
+    return res.status(503).json({ error: 'Simulator is disabled on this instance (set REDIS_URL)' });
+  }
+  const seq = await realtime.requestSimulate();
+  res.json({ lastSeq: seq ?? getLastSeq() });
 });
 
 // Return JSON 404 for unknown /api routes instead of falling through to index.html.
@@ -278,7 +387,7 @@ const server = http.createServer(app);
 new WebSocketServer({ server, path: '/ws' }).on('connection', async (ws, req) => {
   const params = new URL(req.url, 'http://x').searchParams;
   if (params.get('matchId') !== 'demo') return ws.close(1008, 'Unknown match');
-  let last = params.has('since') ? parseSince(params.get('since')) : lastSeq();
+  let last = params.has('since') ? parseSince(params.get('since')) : getLastSeq();
   const client = { ws, buffer: [] };
   clients.add(client);
   ws.on('close', () => clients.delete(client));
@@ -299,5 +408,12 @@ new WebSocketServer({ server, path: '/ws' }).on('connection', async (ws, req) =>
     ws.close(1011);
   }
 });
-server.listen(PORT, () => console.log(`Krikbuzz running on http://localhost:${PORT}`));
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+server.listen(PORT, () =>
+  console.log(
+    `Krikbuzz running on http://localhost:${PORT} (role=${isLeader ? 'leader' : 'follower'}, redis=${realtime.enabled ? 'on' : 'off'})`,
+  ),
+);
+process.on('SIGTERM', async () => {
+  await realtime.close();
+  server.close(() => process.exit(0));
+});

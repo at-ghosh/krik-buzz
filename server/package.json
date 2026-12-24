@@ -1,7 +1,9 @@
 {
   "name": "krikbuzz-server",
   "type": "module",
-  "engines": { "node": ">=22.9.0" },
+  "engines": {
+    "node": ">=22.9.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "test:all": "node --env-file-if-exists=.env test-all.js"
@@ -12,6 +14,7 @@
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.13.0",
+    "redis": "^6.4.0",
     "ws": "^8.18.0"
   }
 }

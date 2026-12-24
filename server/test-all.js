@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const suites = ['test-phase0.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js'];
+const suites = ['test-phase0.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js', 'test-g2.js'];
 const failed = [];
 
 console.log(`Running Krikbuzz test suite against ${process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`}\n`);
