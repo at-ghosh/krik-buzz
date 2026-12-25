@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+**/node_modules
+client/dist
+plan.md
+judges-notes.md
+session-transcript.md
+dump.rdb
+*.tar
+*.tar.gz

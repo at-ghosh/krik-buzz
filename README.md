@@ -2,48 +2,39 @@
 
 A real-time, mobile-first cricket match centre with AI commentary, over predictions, a live leaderboard, moderated chat, and SQL-grounded match Q&A.
 
-- Scores update in under 1 second over WebSocket.
+- **Live URL:** **https://krikbuzz.atray.me**
+- **Architecture, data model & trade-offs:** **[ARCHITECTURE.md](ARCHITECTURE.md)**
+- Scores update in under 1 second over WebSocket (`wss://krikbuzz.atray.me/ws`).
 - Reconnecting fans replay every missed ball in order with no duplicates (`?since=<seq>`).
 - AI never blocks the live feed and never invents match stats.
 
-## Architecture
+## Feature Status
 
-```mermaid
-flowchart LR
-    Browser["React + Vite + Tailwind\n(Mobile-first PWA UI)"]
-    API["Express 5 Server\n(REST + Static client/dist)"]
-    WS["WebSocket /ws\n(Replay-then-live)"]
-    Sim["Match Simulator\n(Looping demo match, seq++)"]
-    DB[("PostgreSQL (Neon)\nusers, balls JSONB,\npredictions, chat_messages")]
-    AI["Groq OpenAI-compatible API\n(with local/template fallback)"]
+| ID | Feature | Status |
+|---|---|---|
+| M1 | Signup/login (`bcryptjs` + JWT) with server-enforced `fan` and `admin` roles | Complete & Live |
+| M2 | Every ball persisted with monotonic `seq`; exact runs, wickets, legal-ball overs & run rate | Complete & Live |
+| M3 | WebSocket fan-out `<1s`; reconnect buffers live events and replays missed balls with no duplicates | Complete & Live |
+| M4 | Next-over bucket predictions (`0-5`, `6-10`, `11+`), locked on start, `10`/`3`/`0` scoring & live leaderboard | Complete & Live |
+| M5 | Realtime per-match chat, `5 msgs / 10s` rate limit (`HTTP 429`), AI moderation (`HTTP 422`) + local fallback | Complete & Live |
+| M6 | Non-blocking AI commentary (`ballSeq`, number-checked, template fallback) + intent-only SQL "Ask the match" | Complete & Live |
+| M7 | Responsive mobile UI, quick-jump pills, loading/empty/error states, WCAG AA contrast, focus trap & `aria-live` | Complete & Live |
+| G1 | Two WebSocket instances (`app-a` leader / `app-b` follower) synced via Redis pub/sub & shared state | Complete & Live (`4/4` PASS) |
+| G2 | Grounded AI innings summary with 3 highlights, cached & pushed live on innings end | Complete & Live |
+| Bonus | Offline scorecard PWA (`manifest.webmanifest`, `sw.js`, `localStorage` snapshot fallback) | Complete & Live |
+| Bonus | Opt-in wicket notifications (OS/SW + in-page **Wicket!** toast) | Complete & Live |
+| Bonus | Voice Ask mic input (Web Speech API fed into SQL-grounded `/ask`) | Complete & Live |
 
-    Browser -- "HTTP /api/*" --> API
-    Browser <-- "WS /ws?matchId=demo&since=N" --> WS
-    API --> DB
-    API --> AI
-    Sim -- "1. Insert ball" --> DB
-    Sim -- "2. Publish ball" --> WS
-    Sim -. "3. Async commentary" .-> AI
-    AI -. "Save + publish ballSeq" .-> DB
-```
+*Latest live verification against `https://krikbuzz.atray.me`: **33/33 checks passed** (`test-g1.js` `4/4` + `test:all` `29/29` across 5 suites in 15s, ball `#151` delivered in `102ms`).*
 
-## Mandatory Requirements (M1–M7)
+## Test Logins
 
-- **M1 Auth & RBAC:** Signup/login with `bcryptjs` + JWT; `fan` and `admin` roles enforced on the server (`/simulate` is admin-only).
-- **M2 Accurate Scoreboard:** Every ball persisted with monotonic `seq`; runs, wickets, legal-ball overs, and run rate match the ball feed.
-- **M3 Replay-then-Live WS:** Live fan-out under 1s; reconnect buffers live events while querying missed balls from Postgres, flushes without duplicates, and preserves chat/commentary events (`msg.type !== 'ball' || msg.seq > last`).
-- **M4 Predictions & Leaderboard:** Predict next over's runs bucket (`0-5`, `6-10`, `11+`), locked synchronously when the over starts, one per fan per over (DB `UNIQUE` constraint), scored `10` exact / `3` adjacent / `0` otherwise in SQL.
-- **M5 Moderated Chat:** Real-time per-match chat, `5 msgs / 10s` rate limit (`HTTP 429` + `Retry-After`) before AI moderation (`HTTP 422`), with local word-boundary fallback if Groq is unavailable.
-- **M6 Grounded AI:** Non-blocking one-line commentary per ball (`ballSeq`, never `seq`, saved in `balls.data` JSONB, number-checked, template fallback + cooldown). "Ask the match" maps questions to 11 fixed intents; parameterized SQL scoped to `currentGame()` writes every number and refuses unanswerable questions.
-- **M7 Responsive & Accessible UI:** Single-DOM responsive grid, mobile quick-jump pills, loading skeletons, empty/error states, WCAG AA contrast, skip link, `aria-live` updates, modal focus trap, and `prefers-reduced-motion` support.
+- **Fan account:** Create one instantly via **Sign up** on **https://krikbuzz.atray.me** (or `POST /api/auth/signup`). Fans can predict overs, chat, ask questions, and view summaries; admin-only `POST /api/matches/demo/simulate` returns `403`.
+- **Admin account:** Automatically seeded from `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables on server startup. **No real credentials are stored in this public repository** — set your own in `.env` when running locally, or use the admin login shared separately in the private submission notes to test the **Bowl ball** button on the live site.
 
-## Extras & Bonuses Implemented
+## Architecture Overview
 
-- **G2 AI Innings Summary:** `GET /api/matches/:id/summary?innings=1|2&game=<n>` computes stats in SQL, generates a 1-sentence recap + 3 highlights via Groq (with `hasInventedNumber()` guard + template fallback + caching), and pushes live `type:"summary"` events when an innings ends.
-- **Offline Scorecard PWA:** Web app manifest, SVG icon, Service Worker (`network-first` for HTML + read-only scorecard APIs, `cache-first` for static assets, never caches auth/mutations), plus `localStorage` snapshot fallback with timestamp.
-- **Wicket Push Notifications:** Opt-in browser/SW notifications on live wickets (skips replayed history) plus an in-page **Wicket!** alert banner.
-- **Voice Ask:** Web Speech API mic button inside **Ask the match** that feeds the transcript into the same SQL-grounded `/ask` endpoint.
-- **G1 Two WebSocket Instances with Redis Pub/Sub:** Optional `REDIS_URL` + `RUN_SIM=true|false` leader/follower mode keeps a single simulator while sharing live events, match state, and admin `simulate` commands across instances.
+See **[ARCHITECTURE.md](ARCHITECTURE.md)** for the full architecture diagram, replay-then-live sequence diagram, database schema, Redis channels, AI guardrails, and engineering trade-offs.
 
 ## Required Contract
 
@@ -110,11 +101,11 @@ npm start       # Express serves client/dist + /api + /ws on http://localhost:30
 With the server running (uses `BASE_URL` if set, otherwise `http://localhost:$PORT`):
 
 ```bash
-# All suites (Phase 0, 3, 4, 5)
+# All 5 suites (Phase 0, 3, 4, 5, and G2)
 npm run test:all
 
-# Against a deployed URL (from server/ with .env or exported ADMIN_EMAIL/ADMIN_PASSWORD)
-BASE_URL=https://your-app.example.com npm --prefix server run test:all
+# Against the live deployment (from server/ with .env or exported ADMIN_EMAIL/ADMIN_PASSWORD)
+BASE_URL=https://krikbuzz.atray.me npm --prefix server run test:all
 ```
 
 *Note: running the test suites inserts temporary test fan users, predictions, and chat messages into the target database.*
@@ -136,16 +127,54 @@ cd server
 node --env-file=.env test-g1.js
 ```
 
-## Deployment (Single Service)
+## AI Usage Log
 
-**Important:** **Vercel serverless functions cannot run `server/`** (no long-lived WebSockets or continuous match loop). Choose an **always-on** Node host that **does not sleep**—e.g., **Railway**, **Render paid Starter**, **Fly.io** (`min_machines_running = 1` / `auto_stop_machines = 'off'`), or a VPS. (If you want Vercel for the frontend only, `server/` still needs one of those always-on hosts plus CORS + API/WS URL env vars.)
+### 1. AI Inside the Running App (Groq API — `openai/gpt-oss-20b`)
 
-1. Push the repository to GitHub (confirm `server/.env` is ignored by `.gitignore`).
+| Feature | Role of AI | Guardrail & Fallback |
+|---|---|---|
+| Chat moderation | Classifies non-obvious harassment/abuse while allowing sports banter (e.g., *"killed that ball"*) | Rate limit runs first (`429`); local regex filter blocks obvious abuse at `0ms`; falls back to local filter on outage |
+| Ball commentary | Writes one short line per key ball (wicket, 4, 6, end-of-over) from structured ball JSON only | Non-blocking (`ballSeq`); `hasInventedNumber()` rejects hallucinated numbers; `Retry-After` cooldown + varied template fallback; zero calls when no WS viewers are connected |
+| Ask the Match | Maps a fan's question to 1 of 11 fixed JSON intents (`score`, `top_scorer`, `refuse`, etc.) | Never writes SQL or numbers; parameterized SQL scoped to `game` produces all stats; deterministic keyword fallback + refusal guard |
+| Innings Summary (G2) | Phrases a 1-sentence recap + 3 highlights from SQL-computed innings stats | `hasInventedNumber()` guard; cached per `(matchId, game, innings, ballCount)`; template fallback |
+
+### 2. AI Used During Development
+
+- Used an AI coding assistant across Phases 0–8D for code generation/refactoring, debugging, test scripts, Docker/Caddy VPS deployment config, and documentation drafting (`README.md`, `ARCHITECTURE.md`).
+- Every change was reviewed and verified by running builds, automated suites (`test-phase0.js`, `test-phase3.js`, `test-phase4.js`, `test-phase5.js`, `test-g1.js`, `test-g2.js`), and live checks against `https://krikbuzz.atray.me`.
+
+## Deployment
+
+### Live Stack (Docker Compose + Caddy on VPS)
+
+Deployed as 5 lightweight containers in [compose.yaml](compose.yaml) with [Dockerfile](Dockerfile) and [Caddyfile](Caddyfile) on a 2 vCPU / 887 MiB RAM VPS (+ 2 GB swap):
+
+- **Caddy 2:** automatic Let's Encrypt HTTPS, HTTP/2, WebSocket proxying, and `lb_policy ip_hash` (keeps in-memory chat rate limiting consistent per client IP).
+- **`app-a` (`RUN_SIM=true`) & `app-b` (`RUN_SIM=false`):** two `node:22-alpine` containers running `krikbuzz:1.0`, synced via Redis pub/sub (`~180 MiB` RAM total across all 5 containers).
+- **PostgreSQL 17 & Redis 7:** internal-only Docker network (no public ports), tuned for low RAM.
+
+```bash
+# Build locally (linux/amd64) and transfer to VPS
+docker build -t krikbuzz:1.0 .
+docker save krikbuzz:1.0 | gzip > krikbuzz-1.0.tar.gz
+scp krikbuzz-1.0.tar.gz compose.yaml Caddyfile <user>@<host>:/opt/krikbuzz/
+
+# On the VPS (with /opt/krikbuzz/.env configured from server/.env.example)
+docker load -i krikbuzz-1.0.tar.gz
+docker compose up -d
+docker compose exec -e BASE_A=http://app-a:3000 -e BASE_B=http://app-b:3000 app-a node test-g1.js
+```
+
+### Alternative Single-Service Cloud Host
+
+**Important:** **Vercel serverless functions cannot run `server/`** (no long-lived WebSockets or continuous match loop). For managed hosting, choose an **always-on** Node host (**Railway**, **Render paid Starter**, or **Fly.io** with `min_machines_running = 1`):
+
+1. Push the repository to GitHub (confirm `.env` is ignored by `.gitignore`).
 2. Create one Node 22.9+ web service pointing to the repo root:
    - **Build command:** `npm run install:all && npm run build`
    - **Start command:** `npm start` *(or `node server/server.js` if the host runs Node < 22.9)*
    - **Health check path:** `/api/health`
-3. Configure the environment variables listed above in the host dashboard (use `sslmode=verify-full` on `DATABASE_URL`).
+3. Configure the environment variables listed above in the host dashboard (use `sslmode=verify-full` for Neon Postgres).
 4. Run `BASE_URL=https://<your-url> npm --prefix server run test:all` to verify the live deployment end-to-end.
 
 ## 3-Minute Hackathon Demo Script

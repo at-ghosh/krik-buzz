@@ -89,3 +89,6 @@ Desktop.ini
 # =========================
 plan.md
 judges-notes.md
+session-transcript.md
+*.tar
+*.tar.gz
